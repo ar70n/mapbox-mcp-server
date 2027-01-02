@@ -111,6 +111,12 @@ function scoreEntry(entry: DocEntry, queryWords: string[]): number {
   return score;
 }
 
+export interface DocsSearchResult {
+  results: DocEntry[];
+  /** Products whose llms.txt could not be loaded, so the search skipped them. */
+  unavailable: string[];
+}
+
 /**
  * Search across all indexed llms.txt files.
  *
@@ -118,26 +124,40 @@ function scoreEntry(entry: DocEntry, queryWords: string[]): number {
  * First call may take ~500ms while files are fetched; subsequent calls
  * are instant since all content is in-memory.
  *
- * Failed sources are skipped gracefully so a single unavailable file
- * doesn't break the entire search.
+ * A source that fails is skipped and named in `unavailable`, so a single
+ * unavailable file doesn't break the entire search. If every source fails
+ * there is nothing to search, and the error of the first one is thrown:
+ * an empty result would read as "the docs have nothing on this".
  */
-export async function searchDocs(
+export async function searchDocsIndex(
   query: string,
   limit: number,
   httpRequest: HttpRequest
-): Promise<DocEntry[]> {
+): Promise<DocsSearchResult> {
+  const unavailable: string[] = [];
+  let firstError: unknown;
   const allEntries = (
     await Promise.all(
       INDEX_SOURCES.map(async ({ url, product }) => {
         try {
           const content = await fetchCachedText(url, httpRequest);
           return parseLlmsTxtEntries(content, product);
-        } catch {
+        } catch (error) {
+          unavailable.push(product);
+          firstError ??= error;
           return [];
         }
       })
     )
   ).flat();
+
+  if (unavailable.length === INDEX_SOURCES.length) {
+    const reason =
+      firstError instanceof Error ? firstError.message : String(firstError);
+    throw new Error(`Could not load the Mapbox docs index: ${reason}`, {
+      cause: firstError
+    });
+  }
 
   const queryWords = query
     .toLowerCase()
@@ -160,5 +180,17 @@ export async function searchDocs(
     }
   }
 
-  return results;
+  return { results, unavailable };
+}
+
+/**
+ * Search across all indexed llms.txt files, returning only the matches.
+ * Throws if no source could be loaded; see searchDocsIndex().
+ */
+export async function searchDocs(
+  query: string,
+  limit: number,
+  httpRequest: HttpRequest
+): Promise<DocEntry[]> {
+  return (await searchDocsIndex(query, limit, httpRequest)).results;
 }

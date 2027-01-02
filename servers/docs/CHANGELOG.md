@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Bug Fixes
+
+- **`search_mapbox_docs_tool` no longer answers "No results found." when it could not load the docs.** If none of the llms.txt indexes loads (network error, rate limit, server error), the tool now returns an error with the reason. If only some fail, the results say which products were left out.
+
 ## 0.4.1 - 2026-12-08
 
 ### Maintenance

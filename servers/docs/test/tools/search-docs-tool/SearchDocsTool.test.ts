@@ -86,6 +86,46 @@ describe('SearchDocsTool', () => {
     );
   });
 
+  it('reports an error when no docs index can be loaded', async () => {
+    const httpRequest = vi.fn().mockImplementation(() =>
+      Promise.resolve(
+        new Response('rate limited', {
+          status: 429,
+          statusText: 'Too Many Requests'
+        })
+      )
+    );
+
+    const tool = new SearchDocsTool({ httpRequest });
+    const result = await tool.run({ query: 'add a marker' });
+
+    expect(result.isError).toBe(true);
+    const text = (result.content[0] as { text: string }).text;
+    expect(text).toContain('Could not load the Mapbox docs index');
+    expect(text).toContain('Too Many Requests');
+    expect(text).not.toContain('No results found');
+  });
+
+  it('names the products whose index could not be loaded', async () => {
+    const httpRequest = vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/mapbox-gl-js/llms.txt'))
+        return Promise.resolve(makeLlmsTxtResponse(GL_JS_LLMS_TXT));
+      if (url.includes('/api/llms.txt'))
+        return Promise.reject(new Error('fetch failed'));
+      return Promise.resolve(makeLlmsTxtResponse(''));
+    });
+
+    const tool = new SearchDocsTool({ httpRequest });
+    const result = await tool.run({ query: 'add a marker', limit: 5 });
+
+    expect(result.isError).toBe(false);
+    const text = (result.content[0] as { text: string }).text;
+    expect(text).toContain('Markers');
+    expect(text).toContain(
+      'could not load the docs index for API Reference, so results from it are missing.'
+    );
+  });
+
   it('respects the limit parameter', async () => {
     const httpRequest = vi.fn().mockImplementation((url: string) => {
       if (url.includes('/mapbox-gl-js/llms.txt'))
